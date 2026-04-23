@@ -1,0 +1,1336 @@
+The code/notes/examples follow Arthur Turrell's work. I have worked with timeseries before but extensively
+in SAS and r Both through graduate work and professional work. 
+This served as good reinforcement on the same methodologies but in python and getting situated with the
+necessary packages to run analysis. 
+
+
+
+
+
+
+
+
+########################################################
+## TIME SERIES 
+
+import warnings
+from itertools import cycle
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from rich import inspect
+from statsmodels.graphics import tsaplots
+
+mpl.rcParams.update({"lines.linewidth": 1.2})
+# Set max rows displayed for readability
+pd.set_option("display.max_rows", 8)
+
+# Set seed for random numbers
+seed_for_prng = 78557
+prng = np.random.default_rng(
+    seed_for_prng
+)  # prng=probabilistic random number generator
+# Turn off warnings
+warnings.filterwarnings("ignore")
+
+
+
+
+
+#timestamp from pandas
+date = pd.to_datetime('16th of February, 2020')
+inspect(date)
+print(date)
+
+
+# I create a timeseries
+date + pd.to_timedelta(np.arange(12), "D")
+
+
+# II method two create timeseries
+pd.date_range(start = '2018/1/1', end = '2018/1/8')
+
+
+# III method three three to create timeseries 
+pd.date_range('2018/1/1', periods = 3, freq = 'H')
+
+
+# IV method 4 to create timeseries 
+# localize timezones directly in pandas dataframes
+
+dti = pd.date_range('2018-01-01', periods = 3, freq = 'H').tz_localize("UTC")
+
+dti.tz_convert("US/Pacific")
+
+
+
+
+# I turn data that has been readin  with a non-dataetime 
+# type into a vector of datetimes. 
+
+import requests
+
+url = "https://api.beta.ons.gov.uk/data?uri=/employmentandlabourmarket/peopleinwork/employmentandemployeetypes/timeseries/jp9p/lms"
+
+# Get the data from the ONS API:
+df = pd.DataFrame(pd.json_normalize(requests.get(url).json()["months"]))
+df["value"] = pd.to_numeric(df["value"])
+df = df[["date", "value"]]
+df = df.rename(columns={"value": "Vacancies (ICT), thousands"})
+df.head()
+
+
+
+
+# I look at the column types 
+df.info()
+
+inspect(df)
+
+
+# discussion 
+# we want the date column to have datetime64[ns],
+# which is a datetime type. Again, we use pd.to_datetime():
+df["date"] = pd.to_datetime(df["date"])
+df["date"].head()   
+
+
+# II tricky date times 
+# create random data with dates
+small_df = pd.DataFrame({"date": ["1, '19, 22", "1, '19, 23"], "values": ["1", "2"]})
+small_df['date']
+
+#discussion we can format this to look better 
+pd.to_datetime(small_df['date'], format = "%m, '%y, %d")
+
+
+#### DATETIME OFFSETS
+#date was read in as it were from the start of the month but these data 
+#refer to the month that has passed and so shoulld be 
+# for teh end of the month
+
+df['date'] =df['date'] + pd.offsets.MonthEnd()
+df.head()
+
+
+#### DT ACCESSor
+#can be used to grab data such as the minute, month, and so on
+from rich import print
+
+print("Using `dt.day_name()`")
+print(df["date"].dt.day_name().head())
+print("Using `dt.isocalendar()`")
+print(df["date"].dt.isocalendar().head())
+print("Using `dt.month`")
+print(df["date"].dt.month.head())
+
+
+
+
+####E CREATING A DATETIME INDEX AND SETTING FREQUENCY
+# set the datetime column to be the index of the dataframe
+
+df = df.set_index('date')
+df.head()
+DF.INDEX[:5]
+df.index[:5]
+
+
+df = df.asfreq("M")
+df.index[:5]
+
+
+#### MAKING QUICK TIME SERIES PLOTS 
+#as long as  we have a datetime index we can plot it 
+
+df.plot()
+
+
+
+
+
+#### RESAMPLING, ROLLING, AND SHIFTING
+# WANT TO RESAMPLE OUR FREQUENCY
+#resample through the mean 
+df.resample("A").mean()
+df.plot()
+
+
+# a resample is a special tyupe of aggregation 
+#it can work with all the usual functions that aggs do
+#including functions or user defined functions
+df.resample('5A').agg(['mean', 'std']).head()
+
+
+#resampling can go up or down. 
+#we must now choose how we would like to fill in the gaps
+#for the frequencies we didn't have in the original data
+df.resample('D').asfreq()
+
+
+#filling in missing timeseries data can use 
+# bfill or ffill()
+#based on teh next or last available value, respectively
+#or interpolate 
+df.resample('D').interpolate(method = 'linear',
+                             limit_direction = 'forward',
+                             limit = 3)[:6]
+
+
+
+
+
+
+#### TIME SERIES AN EXAMPLE
+#GET STOCK MARKET DATA
+import yfinance as yf
+
+xf = yf.download("AAPL", start = '2017-01-01', end = "2019-06-01")
+xf - xf.sort_index()
+xf.columns = xf.columns.droplevel(1)
+xf.head()
+xf.plot()
+
+#see differences in filling method
+fig, ax = plt.subplots()
+data = xf.iloc[:10, 0]
+
+
+colour_list = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+iter_cycle = cycle(colour_list)
+
+
+data.asfreq("D").plot(
+    ax=ax, marker="o", linestyle="None", zorder=3, color=next(iter_cycle)
+)
+data.asfreq("D", method="bfill").plot(ax=ax, style="-.o", lw=1, color=next(iter_cycle))
+data.asfreq("D", method="ffill").plot(ax=ax, style="--o", lw=1, color=next(iter_cycle))
+ax.set_ylabel("Close ($)")
+ax.legend(["original", "back-fill", "forward-fill"]);
+
+
+
+
+
+
+####### ROLLING WINDOWS 
+# 2 pweriod rolling mean 
+df.rolling(8).mean().plot()
+
+# expponentially weighted moving average
+df.ewm(alpha = .2).mean().plot()
+
+# plot rolling mean and ewm 
+fig, ax = plt.subplots()
+roll_num = 28
+alpha = .03
+xf['Close'].plot(label = "Raw", alpha = .5, ax = ax)
+xf['Close'].expanding().mean().plot(label = 'Expanding Average', style = ":", ax = ax)
+xf["Close"].ewm(alpha=alpha).mean().plot(
+    label=f"EWMA ($\\alpha=${alpha:.2f})", style="--", ax=ax
+)
+xf["Close"].rolling(roll_num).mean().plot(label=f"{roll_num}D MA", style="-.", ax=ax)
+ax.legend()
+ax.set_ylabel("Close ($)");
+
+
+
+#we can use rolling() as an intermediate step in creating
+# more than one type of aggregation 
+
+roll = xf["Close"].rolling(50, center = True)
+
+fig, ax = plt.subplots()
+m = roll.agg(['mean', 'std'])
+m['mean'].plot(ax = ax)
+ax.fill_between(m.index, m["mean"] - m["std"], m["mean"] + m["std"], alpha=0.2)
+ax.set_ylabel("Close ($)");
+
+
+
+
+
+########### SHIFTING
+#moving series around in time. we use it to create 
+#leads and lags of times series. lets create a lead and a lag
+# lead is going to shift patern in date to left(earlier 
+# in time), and lag will shift patterns later in time 
+# to the right 
+
+lead = 12
+lag = 3
+orig_series_name = df.columns[0]
+df[f"lead ({lead} months)"] = df[orig_series_name].shift(-lead)
+df[f"lag ({lag} months)"] = df[orig_series_name].shift(lag)
+df.head()
+
+#plot the shifts
+df.iloc[100:300, :].plot()
+
+
+
+
+
+
+
+
+
+
+
+
+
+#### COMPARING TIMESERIES --- CORRELATIONS
+##use of statsmodels
+
+#Autocorrelation
+#What about comparing a timeseries to itself
+#autocorrelation of a timeseries tells you how persistent 
+# it is 
+
+fig = tsaplots.plot_acf(df['Vacancies (ICT), thousands'], lags = 24)
+plt.show()
+
+#discussion: 
+#autocorrelation can tell you about likely terms to include
+# in a moving average(MA) model
+
+
+#Partial Autocorrelation
+# at a given, it is the correlation that results after removing the effect 
+#of any correlations due to the terms at shorter lags. 
+fig = tsaplots.plot_pacf(df["Vacancies (ICT), thousands"], lags=24)
+plt.show()
+
+
+#discussion: 
+# partial autocorrelation can tell you about likely terms 
+#to include # in a AR model
+
+# =============================================================================
+# 
+# by looking at both the ACF and PACF, you can get an idea
+# of what terms would be good to include in both an MA and 
+# AR model which, combined, make an ARMA model. It’s also 
+# worth noting that, if the ACF and PACF do not seem to tail
+#  off, the series is likely to be non-stationary and
+#  differencing will be needed if you are going to model 
+#  it with an ARMA approach.
+# 
+# =============================================================================
+
+
+## CORRELATIONS WITH OTHER SERIES 
+#CROSS CORRELATIONS
+
+# =============================================================================
+# The default cross-correlation function in statsmodels 
+# is different. It only looks forward, and it computes all 
+# possible lags. You can call it via sm.ccf if you have
+#  already run import statsmodels.api as sm.
+# 
+# 
+# =============================================================================
+
+
+# =============================================================================
+# We’ll use the standard stats treatment here, but we’ll 
+# need to define a function to do the computation we need. 
+# Then we’ll apply the CCF to a classic example: the
+#  response of the number of Lynx trapped (in Canada) to
+#  sunspot activity.
+# 
+# =============================================================================
+
+# =============================================================================
+# First, defining the function. We’ll make use of the signal
+#  processing ss.correlate() function but modify it so that
+#  adopts the definition of CCF used in statistics:
+# 
+# =============================================================================
+
+# PROBLEM STATEMENT
+# RESPONSE OF THE NUMBER OF LYNX TRAPPED TO SUNSPOT ACTIVITY
+
+import scipy.signal as ss
+
+def ccf_stats(x, y, lag_max=None):
+    if not lag_max:
+        lag_max = int(10 * np.log10(min(len(x), len(y)) / 2))
+    result = ss.correlate(x - np.mean(x), y - np.mean(y), method="direct") / (
+        np.std(y) * np.std(x) * len(y)
+    )
+    length = (len(result) - 1) // 2
+    lo = length - lag_max
+    hi = length + (lag_max + 1)
+    return result[lo:hi]
+
+
+# load the data 
+lynx_df = pd.read_csv(
+    "https://vincentarelbundock.github.io/Rdatasets/csv/datasets/lynx.csv", index_col=0
+)
+spot_df = pd.read_csv(
+    "https://vincentarelbundock.github.io/Rdatasets/csv/datasets/sunspot.year.csv",
+    index_col=0,
+)
+
+df = pd.merge(lynx_df, spot_df, on = 'time', how = 'inner',
+              suffixes = ('_lynx', '_sunspots'))
+df = df.set_index('time')
+df.head()
+
+
+#plot the data 
+df.plot(subplots = True, ylim = (0, None))
+
+
+
+# now we can use our defined function on the data. 
+# we will add in a rough CI of +or- 2/sqrt(n)
+fig, ax = plt.subplots()
+ccf_res_stats = ccf_stats(df["value_sunspots"], np.log(df["value_lynx"]))
+conf_int = 2.0 / np.sqrt(len(df))
+ax.stem(
+    range(-int(len(ccf_res_stats) / 2), int(len(ccf_res_stats) / 2) + 1),
+    ccf_res_stats,
+    basefmt=" ",
+    markerfmt=" ",
+)
+ax.axhline(-conf_int, ls="--", lw=0.9, color="k")
+ax.axhline(conf_int, ls="--", lw=0.9, color="k")
+ax.axhline(0, color="k", lw=1)
+ax.set_ylabel("Cross-correlation")
+ax.set_xlabel("Lag")
+plt.show()
+
+
+#discussion: teh significant correlations at lags of -3 to -5
+#seem to suggest that lynx numbres fall in teh 3 to 5 years 
+#after high sunspot activity
+
+
+
+#### TRANSFORMATIONS 
+#normalizeing data and adjusting for changes(inflation)
+
+
+## mathematical transformations 
+#some examples, log and power transfomrations 
+# explore these on US GDP data 
+from datetime import datetime
+import pandas_datareader.data as web
+
+ts_start_date = pd.to_datetime('2009-01-01')
+
+df = web.DataReader("NA000334Q", "fred", start=ts_start_date, end=datetime.now())
+#df.columms = ['gdp']
+df = df.rename(columns = {'NA000334Q':'gdp'})
+df.head()
+
+
+# we now create columns for aech log, square, and square 
+# root transform
+
+df["log"] = np.log(df["gdp"])
+df["square"] = np.power(df["gdp"], 2)
+df["sqrt"] = np.sqrt(df["gdp"])
+df.head()
+
+
+
+
+# very common transformation is to  change to growth space
+# this is yt/yt  -1 for period on period growth or say 
+# yt/ yt - 4 for growth relative to 4 periods ago 
+
+#lets add in quarter on quarter a year ago and quarter on 
+# quarter growth rates to our growing list of tranforms
+
+df["q_on_q"] = df["gdp"].pct_change(1) * 100
+df["q_on_q_yr_ago"] = df["gdp"].pct_change(4) * 100
+df.tail()
+
+
+
+# another transformation is demeaning data 
+# yt' = yt - {yt}
+#where the squigly brackets denote a mean( supposed to be 
+# angular brackets)
+
+df['demean'] = df['gdp'] - df['gdp'].mean()
+df[['gdp', 'demean']].tail()
+
+# =============================================================================
+# 
+# Be wary though! The mean is a function that, by default, 
+# uses all time periods, so you need to be careful if you’re
+#  working on a real-time data problem such as forecasting. 
+#  In this case you only want to use the mean up to that 
+#  point in time to demean a series. Mathematically, this
+#  is ... look at notes 
+# 
+# 
+# 
+# =============================================================================
+
+# use pandas expanding functionality we saw earlier. 
+# here's an example of real time demeaning 
+
+df["real_time_demean"] = df["gdp"] - df["gdp"].expanding().mean()
+df[["gdp", "real_time_demean"]].head()
+
+#discussion : 
+# =============================================================================
+# Note how the second real-time demeaned entry is the second
+#  entry for GDP minus the average of the second and first
+#  entries of GDP. A more general way of avoiding data
+#  leakage is to use scikit-learn’s pipeline functionality.
+# 
+# =============================================================================
+
+
+## Differencing 
+#Let’s move on to another classic transformation: differences. 
+#where diffyt = yt - yt - 1
+
+#discussion: 
+#Note that, in this case, the first entry in the differences
+#won’t be defined (ie appears as NaN) because there is no 
+#gdp t=−1   Use diff(n) to get yt - yt-n
+
+ 
+df["difference"] = df["gdp"].diff()
+df[["gdp", "difference"]].head()
+
+
+
+
+
+## BOX Cox
+#nests power tranforms and logarithms depending on teh 
+#value of a parameter that is ususally denoted lambda
+#look at notes for formulation 
+#how do we chose lambda? one way is to choose it such that 
+# the transformed data resembles a normal distn. 
+# examples as determined by scipy
+
+from scipy import stats
+seed_for_prng = 333
+prng = np.random.default_rng(seed_for_prng)
+
+data = prng.exponential(size=1000)
+# Last entry of the list gets the optimal value for lambda
+λ_values = [0, 0.6, stats.boxcox(data)[1]]
+# One extra plot for the original data
+num_plots = len(λ_values) + 1
+# For fitting a normal distribution
+x = np.linspace(-5, 5, 100)
+bins = 30
+
+
+fig, axes = plt.subplots(ncols=num_plots // 2, nrows=num_plots - num_plots // 2)
+axes = axes.flatten()
+for i, ax in enumerate(axes[1:]):
+    values = stats.boxcox(data, lmbda=λ_values[i])
+    ax.hist(values, density=True, bins=bins)
+    title = r"$\lambda =$" + f"{λ_values[i]}"
+    if i == len(λ_values) - 1:
+        title = r"$\lambda^*=$" + f"{λ_values[i]:.2f}"
+    ax.set_title(title, size=12)
+    mu, std = stats.norm.fit(values)
+    p = stats.norm.pdf(x, mu, std)
+    ax.plot(x, p, linewidth=2, alpha=0.9)
+axes[0].hist(data, density=True, bins=bins)
+axes[0].set_title("Original", size=12)
+[ax.set_xlim(-4, 4) for ax in axes]
+plt.suptitle("Box Cox Transformed Distributions", size=18)
+plt.tight_layout()
+plt.show()
+
+
+
+
+# Box cox can be reversed using
+# scipy.special.inv_boxcox(y. lambda)
+
+
+
+
+##########  ADJUSTING FOR INFLATION
+# INFLATION IS DEFINED AS YW = YT(PIW/PIT) LOOK AT NOTES
+
+#EXAMPLE' using data on cheese
+# we will grab the avg price per poiund of cheese in US 
+# sicities and adjust it to be in 2012 dollars using the
+# personal consumption expenditure price index
+
+fred_codes = {
+    "PCEPI": "inflation",
+    "APU0000710212": "cheddar",  # Avg price per pound in US cities
+}
+
+
+cdf = (
+    pd.concat(
+        [
+            web.DataReader(
+                x,
+                "fred",
+                start=pd.to_datetime("2000-01-01"),
+                end=pd.to_datetime("2021-01-01"),
+            )
+            for x in fred_codes.keys()
+        ],
+        axis=1,
+    )
+    .rename(columns=fred_codes)
+    .groupby(pd.Grouper(freq="A"))
+    .mean()
+)
+cdf.head()
+
+#now adjust for inflation 
+cdf["cheddar_i_adjust"] = (
+    cdf.loc["2021-12-31", "inflation"] * cdf["cheddar"] / cdf["inflation"]
+)
+fig, ax = plt.subplots()
+ax.plot(cdf.index, cdf["cheddar"], label="Cheddar (nominal USD)")
+ax.plot(cdf.index, cdf["cheddar_i_adjust"], label="Cheddar (2021 USD)", linestyle="--")
+ax.set_ylabel("Cost per pound (USD)")
+ax.legend()
+plt.show()
+
+
+#discussion 
+# =============================================================================
+# We can see from the chart that, once adjusted for 
+# inflation, cheese was not such a great bargain in the 
+# noughties as it appeared from the nominal cost per pound. 
+# But the big fall in cheese prices between 2013 and 2017 
+# was a real effect and coincided with the United States’ 
+# great cheese surplus. Supply and demand work! Of course, 
+# the costs are the same in 2021 dollars.
+# 
+# 
+# 
+# =============================================================================
+
+
+
+
+
+
+#### FEATURE ENGINEERING 
+# =============================================================================
+# In the simplest and most naive case, time series feature 
+# engineering just involve throwing the kitchen sink at 
+# features, ie extracting every metric you can think of:
+#     mean, std, max, min, difference of maximum and 
+#     minimum values, median, median absolute deviation,
+#     number of peaks, skewness, kurtosis, etc, etc.
+#     
+# 
+# There are a wide range of time series feature extraction
+#  packages available in Python. Some examples are tsfresh,
+#  featuretools (not just time series), tsfel, and Facebook
+#  ’s kats which is very comprehensive but not as
+#  lightweight as it claims (it offers forecasting,
+# detection, and time series feature extraction but 
+# because it depends on STAN and PyStan, you may have 
+# issues using it on Windows—especially on corporate 
+# IT systems that are locked down). You can get a sense
+#  of the typical features that you can extract from 
+#  these packages from the default list of features extracted
+#  by tsfresh.
+# 
+# 
+# 
+# 
+# =============================================================================
+
+
+
+############# STATIONARITY AND UNIT ROOT TESTING 
+# =============================================================================
+# 
+# Remember that a stationary process is a stochastic process
+#  whose unconditional joint probability distribution does 
+#  not change when shifted in time and which, consequently,
+#  retains its parameters over time (in contrast to the case
+#   with a series with a trend in the mean). The 
+#  transformations of the previous section give some good
+#  ideas as to how to transform stationary series, and we
+#  already saw some visual cues with auto- and partial 
+#  auto-correlations, but here we’ll be looking at formal
+#  statistical tests of whether a series is stationary.
+# 
+# As an example dataset to test, we will use the Default 
+# premium, the difference between the yields of BAA and AAA
+#  rated corporate bonds. Let’s import the arch package, 
+#  statsmodels time series functions, and grab arch’s 
+#  built-in default premium data.
+# 
+# 
+# =============================================================================
+
+# explore default premium which is the difference between 
+# the yields of BAA and AAA rated corporate bonds
+
+
+
+# LOAD libraries
+import arch.data.default
+from arch.unitroot import ADF, KPSS
+
+
+# load data 
+default_data = arch.data.default.load()
+default = default_data.BAA.copy()
+default.name = "default"
+default = default - default_data.AAA.values
+print(default.head())
+default.plot(title="Default premium (difference in yields, BAA-AAA)");
+
+
+
+# Unit root test of the data above ...
+# Augmented dickey Fuller Test 
+# =============================================================================
+# The Augmented Dickey-Fuller test is the most common unit 
+# root test. It is a regression of the first difference of 
+# the variable on its lagged level as well as additional 
+# lags of the first difference. The null is that the series 
+# contains a unit root, and the (one-sided) alternative is
+#  that the series is stationary.
+# 
+# By default, the number of lags is selected by minimising 
+# the AIC (Akaike information criterion) across a range of 
+# lag lengths (which can be set using max_lag when 
+#    initializing the model). Additionally, 
+# the basic test includes a constant in the regression.
+# 
+# See notes for specifics 
+# 
+# 
+# =============================================================================
+
+
+# run ADF on teh default data 
+# Create an ADF object with the default data
+adf = ADF(default)
+# Check the results of the test with the standard settings
+adf.summary()
+
+
+
+
+
+
+
+adf = ADF(default, trend="ct", lags=5)
+adf.summary()
+
+
+print(adf.regression.summary())
+
+
+######## KPSS TESTING 
+#null huypothesis is time series is stationary
+#alt is time series is unit root 
+
+kpss = KPSS(default)
+kpss.summary()
+
+
+
+
+
+########### SEASONALITY
+# =============================================================================
+# Seasonality is when you find recurring, highly 
+# predictable changes in time series based on known events.
+#  From the point of view of analysis, they’re often not 
+#  all that interesting and what we really want to know is 
+#  what’s happening with the underlying series. But to find
+#  out, we have to strip out all of that seasonal variation.
+#  This is typically done by describing a model that can
+#  decompose a series into seasonal and non-seasonal effects
+#  .
+# 
+# Seasonal patterns repeat; every quarter, every month,
+#  every week, every day, and now—for tech firms—even 
+#  intra-day seasonal frequencies are a problem econometricia
+#  ns need to worry about. We will look at some simple and 
+#  not-as-simple approaches to seasonal adjustment.
+# 
+# We’ll look at the New York Times COVID 19 data for this,
+#  with a bit of pre-processing.
+# 
+# 
+# 
+# 
+# 
+# =============================================================================
+
+# load the data 
+df = pd.read_csv(
+    "https://raw.githubusercontent.com/nytimes/covid-19-data/master/us.csv",
+    index_col=["date"],
+    parse_dates=["date"],
+).asfreq(freq="D")
+
+
+# Transform: add new columns with useful transformations
+df["new_cases"] = df["cases"].diff()
+df = df.loc["2020-04-01":"2021-02-01", ["new_cases"]]
+df.head()
+
+
+# plot the data 
+def plot_covid_data(dataframe):
+    fig, ax = plt.subplots(figsize=(7, 5))
+    dataframe.plot(ax=ax)
+    ax.yaxis.tick_right()
+    ax.spines["right"].set_visible(True)
+    ax.spines["left"].set_visible(False)
+    ax.ticklabel_format(axis="y", style="plain")
+    ax.set_xlabel("")
+    ax.set_title("New COVID-19 cases, U.S.")
+
+
+plot_covid_data(df)
+
+
+
+#discussion 
+# =============================================================================
+# Already we can see that there’s a lot of high-frequency
+#  variation in these data, with variation that gets 
+#  stronger over time and some holiday-based outliers. 
+#  Let’s hone in on a few months to make it easier to see
+#  what’s happening:
+# 
+# 
+# 
+# =============================================================================
+
+# plot some months to see what is happening 
+plot_covid_data(df.loc["2020-10-1":"2020-12-01"])
+
+
+# discussion 
+# =============================================================================
+# Now it’s clear there’s a strong weekly pattern 
+# (or every 7th entry in our daily frequency data).
+# 
+# In thinking about a series, an early choice we need
+#  to make is whether we think it is multiplicative,
+#  and so has a function form like
+# 
+# yt = ut (trend) x yt(seasonal) x et(residual)
+# 
+# or 
+# 
+# yt = ut + yt + et 
+# 
+# see notes for specifics 
+# 
+# As the increase in COVID-19 cases is the result of a 
+# multiplicative process, the former is more likely here. 
+# So the first thing we do is take the log of the series 
+# (we could also have used a Box-Cox transform). This will 
+# transform our data to the second case.
+# 
+# 
+# =============================================================================
+
+# work 
+df = np.log(df)
+plot_covid_data(df)
+
+
+# lets try some seasonal adjustments 
+
+## CLASSICAL SEASONAL DECOMPOSITION 
+# REFER TO NOTES FOR INTUITION 
+
+#USE OF STATSMODELS SEASONAL DECOMPOSE()
+#perform classical seasonal decomposition 
+classical_res = sm.tsa.seasonal_decompose(df, period = 7)
+
+
+# Extract teh trend and seasonal compononents
+classical_trend = classical_res.trend
+classical_seasonal = classical_res.seasonal
+classical_resid = classical_res.resid
+
+
+# explore the modified series 
+from matplotlib.ticker import AutoMinorLocator
+
+
+def plot_seasonal_decomp(trend, seasonal, error, name):
+    fig, axes = plt.subplots(nrows=3, sharex=True, figsize=(7, 5))
+    plt.suptitle(name, y=1, x=0.5)
+    axes[0].set_title("log new cases", loc="right")
+    axes[0].set_ylim(9, 13)
+    seasonal.plot(ax=axes[1], label="Seasonal", color="blue", alpha=0.3)
+    trend.plot(ax=axes[0], linestyle="--", linewidth=1, color="k", label="Trend")
+    df["new_cases"].plot(ax=axes[0], label="Original", alpha=0.7)
+    error.plot(ax=axes[2], label="Error", color="red", alpha=0.4)
+    for ax in axes:
+        ax.yaxis.tick_right()
+        ax.spines["right"].set_visible(True)
+        ax.spines["left"].set_visible(False)
+        ax.legend()
+        ax.minorticks_off()
+        ax.yaxis.set_minor_locator(AutoMinorLocator(n=2))
+        ax.tick_params(axis="y", which="minor")
+        ax.set_xlabel("")
+    plt.tight_layout()
+
+
+plot_seasonal_decomp(
+    classical_trend, classical_seasonal, classical_resid, "Classical Decomposition"
+)
+
+
+
+### EXPONENTIAL SMOOTHING 
+# =============================================================================
+# Exponential smoothing models provide a relatively 
+# simple way of estimating both the trend and seasonal 
+# factors simultaneously, in a single model. In addition,
+#  while the seasonal factors were not able to vary over
+#  time in the previous approach, it can in exponential
+#  smoothing models.
+# 
+# These models are sometimes referred to as ETS (Error,
+#  Trend, and Seasonal) because they can be seen as a 
+# generalisation of simple exponential smoothing to time 
+# series that contain trends and seasonalities. They have 
+# an underlying state space representation. An ETS model
+#  is specified by an error type (E; additive or
+# multiplicative), a trend type (T; additive or 
+# multiplicative, both damped or undamped, or none), and 
+#  a seasonality type (S; additive or multiplicative 
+#  or none).
+# 
+# Here, we will use a simple exponential smoothing 
+# method that is assumed to be additive and has a trend.
+#  We’ll use a kwarg of initialization_method='concentrated'
+#  which estimates the initial values of the level, trend,
+#  and seasonal states by “concentrating” them out of the 
+#  likelihood function.
+# 
+# 
+# 
+# 
+# 
+# =============================================================================
+
+# Construct the exponential smoothing model
+ets_mod = sm.tsa.statespace.ExponentialSmoothing(
+    df, trend=True, seasonal=7, initialization_method="concentrated"
+)
+
+# Fit the parameters of the model
+ets_res = ets_mod.fit()
+ets_res.summary()
+ets_res.params
+
+ets_seasonal = ets_res.states.smoothed["seasonal"]
+ets_trend = ets_res.states.smoothed["level"]
+ets_resid = ets_res.states.smoothed["error"]
+
+plot_seasonal_decomp(ets_trend, ets_seasonal, ets_resid, "Exponential smoothing")
+
+
+
+
+
+
+
+
+
+####Unobserved Components Model, aka Structural Time Series Model
+# =============================================================================
+# Unobserved components models are extremely flexible,
+#  being able to support a variety of trend specifications, 
+#  dummy variables, seasonal effects that vary over time, 
+#  support for missing variables, support for autoregressive
+#  components, and support for missing observations, and
+#  support for exogenous variables. Let’s build a model, 
+#  albeit a simple one.
+# =============================================================================
+
+uc_mod = sm.tsa.UnobservedComponents(df, "smooth trend", seasonal=7)
+uc_res = uc_mod.fit()
+uc_seasonal = uc_res.states.smoothed["seasonal"]
+uc_trend = uc_res.states.smoothed["level"]
+uc_resid = df["new_cases"] - uc_trend - uc_seasonal
+
+# plot results
+plot_seasonal_decomp(
+    uc_trend, uc_seasonal, uc_resid, "Unobserved Components (smooth trend)"
+)
+
+
+
+
+
+###### HOLIDAYS 
+# =============================================================================
+# Everyone enjoys a holiday, except time series econometricians.
+#  Holidays mess up those neat models of seasonality we saw 
+#  in the previous section. Have no fear though, because we 
+#  are now going to look at some ways to account for
+#  holidays.
+# 
+# We’ll be using the workalendar package which, as ever,
+#  you may need to install separately. Workalendar is a
+#  Python module that can provide lists of secular and 
+#  religious holidays for a wide range of countries. 
+#  (An alternative package is holidays).) Once we have the 
+#  right holidays for the right country, we can  proceed
+#  to control for them.
+# 
+# Here’s an example of grabbing holidays for the United
+#  States of America for 2020
+# 
+# 
+# 
+# =============================================================================
+
+
+from datetime import date
+
+from rich import print
+from workalendar.usa import UnitedStates
+
+cal = UnitedStates()
+usa_hols_21_22 = cal.holidays(2020) + cal.holidays(2021)
+print(usa_hols_21_22)
+
+# =============================================================================
+# 
+# If you got to grips with types in the Coding Basics
+#  chapter, you’ll know that this is a list of tuples. 
+#  The first entry in each tuple is a datetime, the second 
+#  is the name of the holiday.
+# 
+# As well as this national representation of the USA’s
+#  holidays, state level holiday lists are available.
+#  To see the available countries, check the github page 
+#  or use Visual Studio Code’s autocomplete (type import 
+# workalendar. and the country and continent options should appear;
+#  type import workalendar.europe. to see the European countries).
+# Let’s put these holidays into a dataframe.
+# 
+# 
+# 
+# =============================================================================
+
+
+#Let’s put these holidays into a dataframe.
+df_hols = pd.DataFrame(usa_hols_21_22, columns=["date", "holiday"])
+df_hols = df_hols.assign(date=lambda x: pd.to_datetime(x["date"]))
+df_hols
+
+
+
+#How might we be able to use this in analysis? 
+# =============================================================================
+# Let’s merge it with our COVID-19 data. Note that we’re
+#  only interested in holidays that fall within the date 
+#  range of our COVID data so when we do the merge, we use
+#  how="right". We’re also resetting the index so that date 
+#  appears as column in both dataframes (and making the date
+#  the index again afterwards with set_index())
+# 
+# =============================================================================
+
+df = pd.merge(df_hols, df.reset_index(), how="right", on="date").set_index("date")
+df.iloc[-19:-11]
+
+
+#create a new column with a dummy for when a date is a holiday 
+df['dummy'] = 0
+df.loc[~pd.isna(df['holiday']), 'dummy'] = 1  
+df.iloc[-19:-11]        # integer location 
+
+#discussion 
+# =============================================================================
+# #Now we have a dataset with new cases by date and
+#  with a dummy indicator for whether a period is a
+#  holiday or not. A typical way of including the effect
+#  of holidays in a regression would be to use a model like
+#  the following:
+# 
+#      yt = mut + gammat + B1X1t (thanksgiving) + B2X2t(christmas)
+#          + B3X3t (new years) + Et
+# 
+# 
+# This is very similar to the seasonal only model we saw
+#  in the previous section, it just has a small number of 
+#  dedicated dummy variables to capture the effects of a
+#  holiday. To create the design matrix for a regression
+#  that directly made use of these dummy variables, we could
+#  use pandas get dummies function (use drop_first=True if
+#  you have a constant term and want to avoid the dummy 
+#  variable trap):
+# =============================================================================
+
+pd.get_dummies(df, "dummy").iloc[-40:-35]
+
+
+
+
+
+# SEASONAL AND HOLIDAY ADJUSTMENT
+# =============================================================================
+# Although directly carrying out regressions with dummy
+#  variables is one way to control for holidays, some 
+#  models offer an easier alternative and now we’re going 
+#  to take an example from the previous section, on seasonal
+#  adjustment, to show how.
+# 
+# We’ll use the unobserved components model because that
+# allows us to pass in an exog series full of seasonal 
+# dummy variables.
+# 
+# =============================================================================
+
+uc_hols_mod = sm.tsa.UnobservedComponents(
+    df["new_cases"], "smooth trend", seasonal=7, exog=df["dummy"]
+)
+uc_hols = uc_hols_mod.fit()
+uc_hols_seasonal = uc_hols.states.smoothed["seasonal"]
+uc_hols_trend = uc_hols.states.smoothed["level"]
+uc_hols_resid = df["new_cases"] - uc_hols_trend - uc_hols_seasonal
+
+# plot results
+plot_seasonal_decomp(
+    uc_hols_trend,
+    uc_hols_seasonal,
+    uc_hols_resid,
+    "Unobserved Components (smooth trend)",
+)
+
+
+#DISCUSSION OF ABOVE: 
+#Did this model do better than the same unobserved
+ #components model without the dummy indicators for 
+# holidays? We can test that directly:
+
+
+print(
+    f"The error was {(uc_hols_resid/uc_resid).mean()*100:.0f}% of the model without holidays."
+)
+
+
+
+
+####### GRANGER CAUSALITY 
+# =============================================================================
+#  What this test really tells us is whether two series are
+#  temporally related, and if one series is useful for
+#  predicting another. More formally, a time series 
+# XT Granger-causes another time series YT if predictions of the value of 
+# YT ased on its own past values and on the past values of 
+# X Are better than predictions of y based only on y’s own
+#  past values.
+# 
+# The null for a Granger causality test is that x does not
+#  provide additional value for predicting y.
+# 
+# 
+# statsmodels provides a convenient method for performing
+#  Granger causality tests within its tsa.stattools module.
+#  The test asks whether the time series in the second 
+#  column Granger causes the time series in the first 
+#  column, ie use it as test(caused, causing).
+# 
+# =============================================================================
+
+
+
+# LOAD DATA 
+from statsmodels.tsa.stattools import grangercausalitytests
+
+data = sm.datasets.macrodata.load_pandas()
+data = data.data[["realgdp", "realcons"]].pct_change().dropna()
+data.head()
+
+
+#DISCUSSION: 
+# =============================================================================
+# And now the test of whether (growth in) real consumption
+#  Granger causes (growth in) real GDP. We will use 1 lag.
+#  The Granger test actually produces a set of statistics 
+#  and returns a dictionary that contains all of them 
+#  (it’s first key is the lag).
+# =============================================================================
+
+#RUN TEST
+granger_results = grangercausalitytests(data, maxlag=1)
+
+# =============================================================================
+# In this case, there’s an emphatic relationship between 
+# the series. When choosing lags, note that there is a 
+# trade-off between bias and power. With too few lags the
+# test may be biased because of residual auto-correlation. 
+# Too many, and you risk spurious rejections of the null
+#  because of random correlations. For more on how to 
+#  properly choose lags and perform this test, look at 
+#  the entry on Granger tests on Dave Giles’ blog.
+# 
+# 
+# =============================================================================
+
+
+
+
+
+
+
+#### BREAKS AND CHANGEPOINT DETECTION
+
+# =============================================================================
+# COVID-19 has brought a period of extreme structural 
+# change in the economy, and in time series related to the
+#  economy. It is useful to have tests for when time series
+#  have fundamentally changed due to a break or changepoint.
+#  What do we mean by fundamentally? The moments have
+#  changed; the mean, the variance, and so on.
+# 
+# Note that this is different from an anomaly, which is an
+#  outlier. A break suggests a change that has occurred
+#  between the before times and the after times; an anomaly 
+#  is an observation that seems not to fit an ongoing
+#  pattern.
+# 
+# Perhaps the most widely used changepoint detection 
+# package is ruptures. Let’s see if we can detect some 
+# distinct changes in the growth of the UK’s productivity
+#  (measured per hour).
+# 
+# 
+# 
+# =============================================================================
+
+import requests
+
+series_id = "prdy"  # case sensitive
+timeseries_id = "lzvc"
+
+
+url = f"https://api.beta.ons.gov.uk/v1/data?uri=/employmentandlabourmarket/peopleinwork/labourproductivity/timeseries/{timeseries_id}/{series_id}"
+
+
+# Get the data from the ONS API:
+df = pd.DataFrame(pd.json_normalize(requests.get(url).json()["quarters"]))
+df["value"] = pd.to_numeric(df["value"])
+df = df[["date", "value"]]
+df = df.rename(columns={"value": "Output per hour: growth"})
+# Convert 1959 Q3 format to a proper datetime, eg 1959-09-30
+df["date"] = pd.to_datetime(
+    df["date"].apply(lambda x: x[:4] + "-" + str(int(x[-1]) * 3)), format="%Y-%m"
+) + pd.DateOffset(months=1, days=-1)
+df = df.set_index("date")
+df.head()
+
+
+
+
+#DISCUSSION : 
+# =============================================================================
+# ruptures has many offline changepoint detection methods,
+#  some of which require the user to supply the number of 
+#  breaks. Let’s look at a fully unsupervised algorithm, 
+#  Pelt, which stands for Penalised change point detection.
+#  
+# 
+# 
+# =============================================================================
+from itertools import cycle
+
+import ruptures as rpt
+
+# detection
+model = rpt.Pelt(model="rbf").fit(df["Output per hour: growth"].values)
+break_indices = model.predict(pen=5)
+
+
+def plot_break_points(data, col, brk_pts):
+    fig, ax = plt.subplots()
+    color_cycle = cycle(["red", "blue"])
+    # change brk_pts results to index positions:
+    positions = (
+        [data.index[0]]
+        + [data.index[entry] for entry in brk_pts[:-1]]
+        + [data.index[-1]]
+    )
+    # change positions to pairs of positions
+    pairs_pos = [(a, b) for a, b in zip(positions, positions[1:])]
+    # iterate over pairs of positions:
+    for i, (start, end) in enumerate(pairs_pos):
+        ax.axvspan(start, end, alpha=0.2, facecolor=next(color_cycle))
+        # vertical lines to mark the break points
+        ax.axvline(
+            x=start,
+            linestyle=":",
+        )
+    data[col].plot(ax=ax, color="black", linewidth=0.5)
+    ax.set_title(col + " (changepoint detection)")
+    plt.show()
+
+
+plot_break_points(df, "Output per hour: growth", break_indices)
+
+
+# This looks plausible, but you can get very different 
+#results depending on the value you use for the penalty 
+#3(pen=)
+
+#We can manufacture a clearer example by creating some
+# fake data:
+
+
+# generate signal
+n_samples, dim, sigma = 400, 1, 4
+n_bkps = 4  # number of breakpoints
+signal, bkps = rpt.pw_constant(
+    n_samples, dim, n_bkps, noise_std=sigma, seed=seed_for_prng
+)
+signal = pd.DataFrame(signal, columns=["synthetic data"])
+
+# detection
+model = rpt.Pelt(model="rbf").fit(signal["synthetic data"].values)
+break_indices = model.predict(pen=5)
+
+plot_break_points(signal, "synthetic data", break_indices)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
